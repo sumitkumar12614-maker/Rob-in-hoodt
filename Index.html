@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>ROB IN HOOD — Farm Escape</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101b17;color:#fff;font-family:system-ui,Arial;display:flex;justify-content:center;min-height:100vh}
+#wrap{width:min(100vw,760px);padding:10px;display:flex;flex-direction:column;gap:8px}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px}
+h1{font-size:clamp(20px,5vw,30px);margin:0;color:#ffe17a;letter-spacing:1px}
+#stats{font-weight:700;font-size:14px;text-align:right}
+#msg{background:#23382c;padding:8px 12px;border-radius:10px;font-size:13px;text-align:center;min-height:36px}
+canvas{width:100%;aspect-ratio:4/3;background:#315b37;border:3px solid #91b56a;border-radius:12px;touch-action:none}
+.controls{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.pad{display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,43px);gap:4px}
+button{border:0;border-radius:10px;background:#e9d18a;color:#1d2a1f;font-weight:800;font-size:17px;padding:10px;touch-action:none}
+.pad button{padding:0;background:#365b48;color:white}
+.pad .empty{visibility:hidden}
+.actions{display:flex;flex-direction:column;gap:7px;flex:1}
+.actions button{font-size:13px}
+#restart{background:#b5d9a2}
+small{color:#c5d3c7;text-align:center}
+</style>
+</head>
+<body>
+<div id="wrap">
+<header><h1>🟢 ROB IN HOOD</h1><div id="stats">LEVEL 1<br>ITEMS 0 / 4</div></header>
+<div id="msg">गार्डन से 4 सब्जियाँ इकट्ठी करो और किसान से बचो!</div>
+<canvas id="game" width="640" height="480" aria-label="Game area"></canvas>
+<div class="controls">
+  <div class="pad">
+    <button class="empty"></button><button data-dir="up">▲</button><button class="empty"></button>
+    <button data-dir="left">◀</button><button data-dir="down">▼</button><button data-dir="right">▶</button>
+  </div>
+  <div class="actions">
+    <button id="sneak">🤫 SNEAK: OFF</button>
+    <button id="restart">↻ RESTART LEVEL</button>
+  </div>
+</div>
+<small>मोबाइल पर तीर दबाकर चलें • कंप्यूटर पर Arrow Keys / WASD</small>
+</div>
+<script>
+const c=document.getElementById('game'),ctx=c.getContext('2d');
+const stats=document.getElementById('stats'),msg=document.getElementById('msg');
+const W=640,H=480;
+let level=1,items=[],player,farm,farmer,sneak=false,won=false,failed=false,keys={},touch={},last=0;
+const spots=[[115,115],[520,120],[125,360],[520,355],[320,90],[320,390],[70,245],[570,245]];
+function reset(){
+ player={x:320,y:420,r:12,speed:level>2?2.8:3.2};
+ farmer={x:320,y:220,r:17,dir:1,step:0,alert:0};
+ items=spots.slice(0,4).map((p,i)=>({x:p[0],y:p[1],got:false,type:['🥕','🥬','🍅','🎃'][i]}));
+ won=false;failed=false;sneak=false;document.getElementById('sneak').textContent='🤫 SNEAK: OFF';
+ msg.textContent=`लेवल ${level}: चार चीजें इकट्ठी करो और किसान से बचो!`;
+}
+function draw(){
+ ctx.clearRect(0,0,W,H);
+ // field
+ ctx.fillStyle='#477b42';ctx.fillRect(0,0,W,H);
+ for(let y=20;y<H;y+=34){ctx.strokeStyle='rgba(20,65,28,.25)';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+ // fence
+ ctx.strokeStyle='#c9a56b';ctx.lineWidth=9;ctx.strokeRect(12,12,W-24,H-24);
+ // farmhouse
+ ctx.fillStyle='#c78c58';ctx.fillRect(245,155,150,95);
+ ctx.fillStyle='#753e35';ctx.beginPath();ctx.moveTo(230,158);ctx.lineTo(320,95);ctx.lineTo(410,158);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#56362b';ctx.fillRect(302,195,36,55);
+ ctx.fillStyle='#b5d8e8';ctx.fillRect(260,178,25,23);ctx.fillRect(355,178,25,23);
+ // vegetable beds
+ for(let i=0;i<4;i++){let x=65+i*135;ctx.fillStyle='#795335';ctx.fillRect(x,275,90,60);for(let j=0;j<4;j++){ctx.fillStyle='#5da84b';ctx.beginPath();ctx.arc(x+12+j*22,290+(j%2)*25,8,0,Math.PI*2);ctx.fill()}}
+ // item glow and icons
+ items.forEach(o=>{if(!o.got){ctx.beginPath();ctx.fillStyle='rgba(255,230,100,.18)';ctx.arc(o.x,o.y,22,0,Math.PI*2);ctx.fill();ctx.font='25px sans-serif';ctx.textAlign='center';ctx.fillText(o.type,o.x,o.y+9)}});
+ // farmer detection cone
+ let range=level===1?90:level===2?115:145;
+ ctx.fillStyle='rgba(255,80,55,.12)';ctx.beginPath();ctx.moveTo(farmer.x,farmer.y);ctx.arc(farmer.x,farmer.y,range,farmer.dir>0?-.65:Math.PI-.65,farmer.dir>0?.65:Math.PI+.65);ctx.closePath();ctx.fill();
+ // farmer
+ ctx.font='30px sans-serif';ctx.textAlign='center';ctx.fillText('👨‍🌾',farmer.x,farmer.y+10);
+ // player
+ ctx.font='29px sans-serif';ctx.fillText('🧢',player.x,player.y+10);
+ // exit
+ ctx.fillStyle='#f4df8a';ctx.fillRect(290,440,60,22);ctx.fillStyle='#283b24';ctx.font='12px sans-serif';ctx.fillText('EXIT',320,455);
+ if(won||failed){ctx.fillStyle='rgba(0,0,0,.65)';ctx.fillRect(0,0,W,H);ctx.fillStyle='#fff';ctx.font='bold 34px sans-serif';ctx.fillText(won?'LEVEL COMPLETE!':'CAUGHT!',320,220);ctx.font='18px sans-serif';ctx.fillText(won?'अगले लेवल के लिए RESTART दबाएँ':'RESTART दबाकर फिर कोशिश करें',320,255)}
+}
+function update(dt){
+ if(won||failed)return;
+ let dx=0,dy=0;
+ if(keys.ArrowLeft||keys.a||touch.left)dx--;if(keys.ArrowRight||keys.d||touch.right)dx++;
+ if(keys.ArrowUp||keys.w||touch.up)dy--;if(keys.ArrowDown||keys.s||touch.down)dy++;
+ if(dx||dy){let len=Math.hypot(dx,dy);let sp=player.speed*(sneak?.55:1);player.x+=dx/len*sp;player.y+=dy/len*sp}
+ player.x=Math.max(28,Math.min(W-28,player.x));player.y=Math.max(28,Math.min(H-28,player.y));
+ items.forEach(o=>{if(!o.got&&Math.hypot(player.x-o.x,player.y-o.y)<25){o.got=true;let n=items.filter(z=>z.got).length;stats.innerHTML=`LEVEL ${level}<br>ITEMS ${n} / 4`;msg.textContent=`शाबाश! ${n}/4 चीजें मिलीं।`}});
+ // farmer patrols more quickly each level
+ farmer.step+=dt*(.001*(1+level*.18));
+ farmer.x=320+Math.sin(farmer.step)* (level>2?180:145);
+ farmer.y=220+Math.sin(farmer.step*.7)* (level>3?100:65);
+ farmer.dir=Math.cos(farmer.step)>=0?1:-1;
+ let dist=Math.hypot(player.x-farmer.x,player.y-farmer.y);
+ let near=level===1?23:level===2?30:level===3?38:46;
+ if(dist<near&&!sneak){failed=true;msg.textContent='किसान ने तुम्हें देख लिया! फिर से कोशिश करो।'}
+ if(items.every(o=>o.got)&&player.y>420&&player.x>275&&player.x<365){won=true;msg.textContent='मिशन पूरा! अगले लेवल के लिए RESTART दबाओ।'}
+}
+function loop(t){let dt=t-last;last=t;update(dt);draw();requestAnimationFrame(loop)}
+document.addEventListener('keydown',e=>{keys[e.key]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault()});
+document.addEventListener('keyup',e=>keys[e.key]=false);
+document.querySelectorAll('[data-dir]').forEach(b=>{let d=b.dataset.dir;const on=e=>{e.preventDefault();touch[d]=true},off=e=>{e.preventDefault();touch[d]=false};b.addEventListener('pointerdown',on);b.addEventListener('pointerup',off);b.addEventListener('pointerleave',off);b.addEventListener('pointercancel',off)});
+document.getElementById('sneak').onclick=()=>{sneak=!sneak;document.getElementById('sneak').textContent=`🤫 SNEAK: ${sneak?'ON':'OFF'}`};
+document.getElementById('restart').onclick=()=>{if(won)level=Math.min(5,level+1);else if(failed){}reset();stats.innerHTML=`LEVEL ${level}<br>ITEMS 0 / 4`};
+reset();requestAnimationFrame(loop);
+</script>
+</body></html>
